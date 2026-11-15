@@ -1,3 +1,4 @@
+using Core;
 using Core.Abstractions;
 using Core.Domain;
 using Core.Events;
@@ -30,9 +31,9 @@ public sealed class LendingService(IBookStore store)
     public void IssueCopy(string copyId, string readerId, DateOnly dueDate)
     {
         var copy = _store.GetById(copyId)
-            ?? throw new InvalidOperationException($"Примірник з id='{copyId}' не знайдено.");
+            ?? throw new DomainException($"Примірник з id='{copyId}' не знайдено.");
 
-        copy.Issue(); // Перевірка інваріанту (тиждень 4)
+        copy.Issue(); // Перевірка інваріанту сутності (кидає DomainException)
         _store.Update(copy);
 
         // Сповіщення про видачу читачеві
@@ -42,13 +43,35 @@ public sealed class LendingService(IBookStore store)
     public void ReturnCopy(string copyId)
     {
         var copy = _store.GetById(copyId)
-            ?? throw new InvalidOperationException($"Примірник з id='{copyId}' не знайдено.");
+            ?? throw new DomainException($"Примірник з id='{copyId}' не знайдено.");
 
-        copy.Return(); // Перевірка інваріанту (тиждень 4)
+        copy.Return(); // Перевірка інваріанту сутності (кидає DomainException)
         _store.Update(copy);
 
         // Сповіщення про повернення книги
         OnChanged(copy.Id, LibraryChangeKind.CopyReturned);
+    }
+
+    public async Task<int> ImportAsync(IBookImporter importer, string path, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(importer);
+
+        var items = await importer.LoadAsync(path, ct);
+        var added = 0;
+
+        foreach (var item in items)
+        {
+            ct.ThrowIfCancellationRequested();
+
+            if (_store.GetById(item.Id) is not null)
+                continue; // Ідемпотентність: пропускаємо вже наявні записи
+
+            _store.Add(item);
+            OnChanged(item.Id, LibraryChangeKind.BookAdded);
+            added++;
+        }
+
+        return added;
     }
 
     public IReadOnlyList<BookCopy> All() => _store.List();

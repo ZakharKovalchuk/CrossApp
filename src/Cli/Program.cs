@@ -8,7 +8,6 @@ using Core.Storage;
 
 Console.OutputEncoding = Encoding.UTF8;
 
-// Ініціалізація сховища (Composition Root)
 bool useFile = args.Contains("--file");
 string dataPath = Path.Combine("data", "catalog.json");
 
@@ -17,9 +16,41 @@ IBookStore store = useFile
     : new InMemoryBookStore(SampleData.Books());
 
 var service = new LendingService(store);
-
-// Якщо передано підкоманду звіту — виконуємо звіт, інакше запускаємо демо відкладеного виконання
 var command = args.FirstOrDefault(a => !a.StartsWith("--"));
+
+if (command == "import")
+{
+    using var cts = new CancellationTokenSource();
+    Console.CancelKeyPress += (_, e) =>
+    {
+        e.Cancel = true;
+        cts.Cancel();
+    };
+
+    if (args.Contains("--timeout"))
+        cts.CancelAfter(TimeSpan.FromMilliseconds(1));
+
+    string importPath = args.FirstOrDefault(a => !a.StartsWith("--") && a != "import") ?? dataPath;
+
+    try
+    {
+        var added = await service.ImportAsync(new JsonBookImporter(), importPath, cts.Token);
+        Console.WriteLine($"Імпортовано записів: {added}");
+    }
+    catch (OperationCanceledException)
+    {
+        Console.WriteLine("Імпорт скасовано.");
+    }
+    catch (DomainException ex)
+    {
+        Console.WriteLine($"Дані відхилено: {ex.Message}");
+    }
+    catch (FileNotFoundException)
+    {
+        Console.WriteLine($"Файл не знайдено: {importPath}");
+    }
+    return;
+}
 
 if (string.IsNullOrEmpty(command))
 {
@@ -27,26 +58,20 @@ if (string.IsNullOrEmpty(command))
     Console.WriteLine("--- Демонстрація відкладеного виконання (Deferred Execution) ---");
 
     var source = service.All().ToList();
-    var query = source.Where(b => b.Year >= 2015); // Запит побудовано, але ще НЕ виконано
+    var query = source.Where(b => b.Year >= 2015);
 
     Console.WriteLine($"Книг після 2015 року до змін: {query.Count()}");
-
-    // Змінюємо джерело даних
     source.Add(BookCopy.Create("BC-TEMP", "978-0000000000", "New Framework in Action", 2024));
     Console.WriteLine($"Книг після 2015 року після source.Add: {query.Count()} (число змінилося!)");
 
-    // Матеріалізація результату через ToList()
     var snapshot = query.ToList();
     source.Clear();
-
     Console.WriteLine($"Джерело очищено: source.Count = {source.Count}");
     Console.WriteLine($"У збереженому знімку snapshot.Count = {snapshot.Count} (дані зафіксовані)");
 
-    Console.WriteLine("\nПідказка: використовуйте підкоманди для звітів:");
-    Console.WriteLine("  dotnet run --project src/Cli -- report-top");
-    Console.WriteLine("  dotnet run --project src/Cli -- report-groups");
-    Console.WriteLine("  dotnet run --project src/Cli -- report-sum");
-    Console.WriteLine("  dotnet run --project src/Cli -- report-issued");
+    Console.WriteLine("\nПідказка: доступні команди:");
+    Console.WriteLine("  dotnet run --project src/Cli -- import <шлях_до_файлу>");
+    Console.WriteLine("  dotnet run --project src/Cli -- report-top | report-groups | report-sum | report-issued");
     return;
 }
 
@@ -58,29 +83,22 @@ switch (command)
         Console.WriteLine("=== ТОП-5 найновіших видань ===");
         Print(ReportService.TopRecent(items, 5));
         break;
-
     case "report-issued":
         Console.WriteLine("=== Видані примірники книги ===");
         Print(ReportService.IssuedCopies(items));
         break;
-
     case "report-groups":
         Console.WriteLine("=== Розподіл видань за десятиліттями ===");
         foreach (var g in ReportService.ByDecade(items))
-        {
             Console.WriteLine($"  {g.Key,-10} позицій: {g.Count,3}");
-        }
         break;
-
     case "report-sum":
         var t = ReportService.Totals(items);
         Console.WriteLine("=== Загальна аналітика каталогу ===");
         Console.WriteLine($"  Всього позицій: {t.Items}, Середній рік: {t.AverageYear:F1}, Найновіша: {t.NewestYear}, Найстаріша: {t.OldestYear}");
         break;
-
     default:
-        Console.WriteLine($"Невідома команда '{command}'. Доступні звіти:");
-        Console.WriteLine("  report-top | report-issued | report-groups | report-sum");
+        Console.WriteLine($"Невідома команда '{command}'.");
         break;
 }
 
