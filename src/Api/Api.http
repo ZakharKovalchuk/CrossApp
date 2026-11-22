@@ -1,0 +1,51 @@
+@baseUrl = http://localhost:5080
+
+### 1. Перевірка стану API
+GET {{baseUrl}}/health
+
+### 2. Отримати всі книги
+GET {{baseUrl}}/api/books
+
+### 3. Створити нову книгу (201 Created)
+POST {{baseUrl}}/api/books
+Content-Type: application/json
+
+{
+  "id": "BC-950",
+  "isbn": "978-0134757599",
+  "title": "Refactoring (2nd Edition)",
+  "author": "Martin Fowler",
+  "year": 2018,
+  "isIssued": false
+}
+
+### 4. Перевірити створену книгу за ID (200 OK)
+GET {{baseUrl}}/api/books/BC-950
+
+### 5. Оновити книгу (200 OK)
+PUT {{baseUrl}}/api/books/BC-950
+Content-Type: application/json
+
+{
+  "isbn": "978-0134757599",
+  "title": "Refactoring: Improving the Design of Existing Code",
+  "author": "Martin Fowler",
+  "year": 2019,
+  "isIssued": true
+}
+
+### 6. Перевірка валідації (400 Bad Request + ValidationProblemDetails)
+POST {{baseUrl}}/api/books
+Content-Type: application/json
+
+{
+  "isbn": "",
+  "title": "",
+  "year": 1200
+}
+
+### 7. Видалити книгу (204 No Content)
+DELETE {{baseUrl}}/api/books/BC-950
+
+### 8. Переконатися, що після видалення повертається 404 Not Found
+GET {{baseUrl}}/api/books/BC-950

@@ -3,41 +3,60 @@ using Core.Domain;
 
 namespace Core.Storage;
 
-public sealed class InMemoryBookStore(IEnumerable<BookCopy>? seed = null) : IBookStore
+public sealed class InMemoryBookStore : IBookStore
 {
-    private readonly Dictionary<string, BookCopy> _items =
-        (seed ?? []).ToDictionary(b => b.Id, StringComparer.OrdinalIgnoreCase);
+    private readonly Lock _sync = new();
+    private readonly Dictionary<string, BookCopy> _items = new(StringComparer.OrdinalIgnoreCase);
 
-    public IReadOnlyList<BookCopy> List() => _items.Values.ToList();
-
-    public BookCopy? GetById(string id) => _items.GetValueOrDefault(id);
-
-    public void Add(BookCopy item)
+    public InMemoryBookStore(IEnumerable<BookCopy>? initial = null)
     {
-        ArgumentNullException.ThrowIfNull(item);
-
-        if (_items.ContainsKey(item.Id))
-            throw new InvalidOperationException($"Примірник з id='{item.Id}' уже існує в сховищі.");
-
-        _items.Add(item.Id, item);
+        if (initial is null) return;
+        foreach (var item in initial)
+            _items[item.Id] = item;
     }
 
-    public void Update(BookCopy item)
+    public IReadOnlyList<BookCopy> List()
     {
-        ArgumentNullException.ThrowIfNull(item);
-
-        if (!_items.ContainsKey(item.Id))
-            throw new InvalidOperationException($"Неможливо оновити: запис з id='{item.Id}' не знайдено.");
-
-        _items[item.Id] = item;
+        lock (_sync)
+            return _items.Values.ToList();
     }
 
-    public bool Remove(string id) => _items.Remove(id);
-    
-    // Реалізація пошуку за предикатом
+    public BookCopy? GetById(string id)
+    {
+        lock (_sync)
+            return _items.TryGetValue(id, out var copy) ? copy : null;
+    }
+
     public IReadOnlyList<BookCopy> Find(Func<BookCopy, bool> predicate)
     {
         ArgumentNullException.ThrowIfNull(predicate);
-        return _items.Values.Where(predicate).ToList();
+        lock (_sync)
+            return _items.Values.Where(predicate).ToList();
+    }
+
+    public void Add(BookCopy copy)
+    {
+        lock (_sync)
+        {
+            if (_items.ContainsKey(copy.Id))
+                throw new DomainException($"Примірник з id='{copy.Id}' уже існує у сховищі.");
+            _items[copy.Id] = copy;
+        }
+    }
+
+    public void Update(BookCopy copy)
+    {
+        lock (_sync)
+        {
+            if (!_items.ContainsKey(copy.Id))
+                throw new DomainException($"Примірник з id='{copy.Id}' не знайдено для оновлення.");
+            _items[copy.Id] = copy;
+        }
+    }
+
+    public bool Remove(string id)
+    {
+        lock (_sync)
+            return _items.Remove(id);
     }
 }
