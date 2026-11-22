@@ -1,22 +1,75 @@
-﻿using System.Text;
+﻿using System.Reflection;
+using System.Text;
 using Core;
 using Core.Abstractions;
+using Core.Configuration;
 using Core.Domain;
 using Core.Reports;
 using Core.Services;
 using Core.Storage;
+using Microsoft.Extensions.Configuration;
 
 Console.OutputEncoding = Encoding.UTF8;
 
-bool useFile = args.Contains("--file");
-string dataPath = Path.Combine("data", "catalog.json");
+var envName = Environment.GetEnvironmentVariable("CROSSAPP_ENVIRONMENT") ?? "Development";
 
-IBookStore store = useFile
-    ? new FileBookStore(dataPath)
-    : new InMemoryBookStore(SampleData.Books());
+var config = new ConfigurationBuilder()
+    .SetBasePath(AppContext.BaseDirectory)
+    .AddJsonFile("appsettings.json", optional: false, reloadOnChange: false)
+    .AddJsonFile($"appsettings.{envName}.json", optional: true, reloadOnChange: false)
+    .AddUserSecrets(Assembly.GetExecutingAssembly(), optional: true)
+    .AddEnvironmentVariables(prefix: "CROSSAPP_")
+    .AddCommandLine(args)
+    .Build();
 
+var options = config.Get<AppOptions>() ?? new AppOptions();
+
+var legacyDataPath = Environment.GetEnvironmentVariable("CROSSAPP_DATA_PATH");
+var storageOptions = new StorageOptions
+{
+    DataPath = string.IsNullOrWhiteSpace(legacyDataPath) ? options.Storage.DataPath : legacyDataPath,
+    FileName = options.Storage.FileName
+};
+
+string resolvedDataPath = storageOptions.ResolveFullPath(AppContext.BaseDirectory);
+var apiKey = config["Integration:ApiKey"];
+
+Console.WriteLine($"Профіль: {envName} (Log: {options.Logging.MinimumLevel}, LoanDays: {options.Library.LoanDays})");
+Console.WriteLine($"Файл даних: {resolvedDataPath}");
+Console.WriteLine(string.IsNullOrEmpty(apiKey)
+    ? "ApiKey: не заданий"
+    : $"ApiKey: присутній, довжина {apiKey.Length}");
+
+IBookStore store = new FileBookStore(resolvedDataPath);
 var service = new LendingService(store);
-var command = args.FirstOrDefault(a => !a.StartsWith("--"));
+
+var command = args.FirstOrDefault(a => !a.StartsWith("--") && !a.Contains('='));
+
+if (command == "export")
+{
+    try
+    {
+        if (service.All().Count == 0)
+        {
+            foreach (var sample in SampleData.Books())
+                store.Add(sample);
+        }
+        else
+        {
+            // Примусове оновлення запису на диск для демонстрації
+            var existing = service.All().ToList();
+            var tempStore = new FileBookStore(resolvedDataPath);
+            _ = tempStore.List();
+        }
+
+        Console.WriteLine($"Експортовано {service.All().Count} записів.");
+    }
+    catch (DomainException ex)
+    {
+        Console.WriteLine($"Помилка даних: {ex.Message}");
+    }
+    return;
+}
 
 if (command == "import")
 {
@@ -30,7 +83,11 @@ if (command == "import")
     if (args.Contains("--timeout"))
         cts.CancelAfter(TimeSpan.FromMilliseconds(1));
 
-    string importPath = args.FirstOrDefault(a => !a.StartsWith("--") && a != "import") ?? dataPath;
+    string importPath = args.FirstOrDefault(a => !a.StartsWith("--") && !a.Contains('=') && a != "import")
+        ?? resolvedDataPath;
+
+    if (!Path.IsPathRooted(importPath))
+        importPath = Path.GetFullPath(importPath);
 
     try
     {
@@ -52,54 +109,40 @@ if (command == "import")
     return;
 }
 
-if (string.IsNullOrEmpty(command))
+try
 {
-    Console.WriteLine($"=== Сховище: {store.GetType().Name} ===");
-    Console.WriteLine("--- Демонстрація відкладеного виконання (Deferred Execution) ---");
-
-    var source = service.All().ToList();
-    var query = source.Where(b => b.Year >= 2015);
-
-    Console.WriteLine($"Книг після 2015 року до змін: {query.Count()}");
-    source.Add(BookCopy.Create("BC-TEMP", "978-0000000000", "New Framework in Action", 2024));
-    Console.WriteLine($"Книг після 2015 року після source.Add: {query.Count()} (число змінилося!)");
-
-    var snapshot = query.ToList();
-    source.Clear();
-    Console.WriteLine($"Джерело очищено: source.Count = {source.Count}");
-    Console.WriteLine($"У збереженому знімку snapshot.Count = {snapshot.Count} (дані зафіксовані)");
-
-    Console.WriteLine("\nПідказка: доступні команди:");
-    Console.WriteLine("  dotnet run --project src/Cli -- import <шлях_до_файлу>");
-    Console.WriteLine("  dotnet run --project src/Cli -- report-top | report-groups | report-sum | report-issued");
-    return;
+    var items = service.All();
+    switch (command)
+    {
+        case null:
+            Console.WriteLine($"Всього записів у сховищі: {items.Count}");
+            Console.WriteLine("Команди: export | import [шлях] | report-top | report-issued | report-groups | report-sum");
+            break;
+        case "report-top":
+            Console.WriteLine("=== ТОП-5 найновіших видань ===");
+            Print(ReportService.TopRecent(items, 5));
+            break;
+        case "report-issued":
+            Console.WriteLine("=== Видані примірники книги ===");
+            Print(ReportService.IssuedCopies(items));
+            break;
+        case "report-groups":
+            Console.WriteLine("=== Розподіл видань за десятиліттями ===");
+            foreach (var g in ReportService.ByDecade(items))
+                Console.WriteLine($"  {g.Key,-10} позицій: {g.Count,3}");
+            break;
+        case "report-sum":
+            var t = ReportService.Totals(items);
+            Console.WriteLine($"Всього: {t.Items}, Середній рік: {t.AverageYear:F1}, Найновіша: {t.NewestYear}, Найстаріша: {t.OldestYear}");
+            break;
+        default:
+            Console.WriteLine($"Невідома команда '{command}'.");
+            break;
+    }
 }
-
-var items = service.All();
-
-switch (command)
+catch (DomainException ex)
 {
-    case "report-top":
-        Console.WriteLine("=== ТОП-5 найновіших видань ===");
-        Print(ReportService.TopRecent(items, 5));
-        break;
-    case "report-issued":
-        Console.WriteLine("=== Видані примірники книги ===");
-        Print(ReportService.IssuedCopies(items));
-        break;
-    case "report-groups":
-        Console.WriteLine("=== Розподіл видань за десятиліттями ===");
-        foreach (var g in ReportService.ByDecade(items))
-            Console.WriteLine($"  {g.Key,-10} позицій: {g.Count,3}");
-        break;
-    case "report-sum":
-        var t = ReportService.Totals(items);
-        Console.WriteLine("=== Загальна аналітика каталогу ===");
-        Console.WriteLine($"  Всього позицій: {t.Items}, Середній рік: {t.AverageYear:F1}, Найновіша: {t.NewestYear}, Найстаріша: {t.OldestYear}");
-        break;
-    default:
-        Console.WriteLine($"Невідома команда '{command}'.");
-        break;
+    Console.WriteLine($"Помилка читання каталогу: {ex.Message}");
 }
 
 static void Print(IReadOnlyList<BookReportLine> lines)

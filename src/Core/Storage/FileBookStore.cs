@@ -1,3 +1,4 @@
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using Core.Abstractions;
 using Core.Domain;
@@ -7,23 +8,59 @@ namespace Core.Storage;
 
 public sealed class FileBookStore(string path) : IBookStore
 {
-    private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
+    private readonly string _path = path ?? throw new ArgumentNullException(nameof(path));
     private readonly Dictionary<string, BookCopy> _cache = new(StringComparer.OrdinalIgnoreCase);
-    private readonly string _path = Path.GetFullPath(path);
     private bool _loaded;
+
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
 
     private void EnsureLoaded()
     {
         if (_loaded) return;
 
-        if (File.Exists(_path))
+        if (!File.Exists(_path))
         {
-            var json = File.ReadAllText(_path);
-            var dtos = JsonSerializer.Deserialize<List<BookDto>>(json) ?? [];
-            foreach (var dto in dtos)
+            _loaded = true;
+            return;
+        }
+
+        string json = File.ReadAllText(_path);
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            _loaded = true;
+            return;
+        }
+
+        List<BookDto>? dtos;
+        try
+        {
+            dtos = JsonSerializer.Deserialize<List<BookDto>>(json, JsonOptions);
+        }
+        catch (JsonException ex)
+        {
+            throw new DomainException($"Пошкоджений JSON у файлі сховища '{Path.GetFileName(_path)}': {ex.Message}", ex);
+        }
+
+        _cache.Clear();
+        if (dtos is not null)
+        {
+            for (int i = 0; i < dtos.Count; i++)
             {
-                var copy = BookCopy.FromDto(dto);
-                _cache[copy.Id] = copy;
+                try
+                {
+                    var copy = BookCopy.FromDto(dtos[i]);
+                    _cache[copy.Id] = copy;
+                }
+                catch (ArgumentException ex)
+                {
+                    throw new DomainException($"Некоректний запис #{i + 1} у файлі '{Path.GetFileName(_path)}': {ex.Message}", ex);
+                }
             }
         }
 
@@ -32,14 +69,14 @@ public sealed class FileBookStore(string path) : IBookStore
 
     private void Flush()
     {
+        var dtos = _cache.Values.Select(b => b.ToDto()).ToList();
         var dir = Path.GetDirectoryName(_path);
         if (!string.IsNullOrEmpty(dir))
-        {
             Directory.CreateDirectory(dir);
-        }
 
-        var dtos = _cache.Values.Select(p => p.ToDto()).ToList();
-        File.WriteAllText(_path, JsonSerializer.Serialize(dtos, Options));
+        var tmpPath = _path + ".tmp";
+        File.WriteAllText(tmpPath, JsonSerializer.Serialize(dtos, JsonOptions));
+        File.Move(tmpPath, _path, overwrite: true);
     }
 
     public IReadOnlyList<BookCopy> List()
@@ -51,45 +88,43 @@ public sealed class FileBookStore(string path) : IBookStore
     public BookCopy? GetById(string id)
     {
         EnsureLoaded();
-        return _cache.GetValueOrDefault(id);
+        return _cache.TryGetValue(id, out var copy) ? copy : null;
     }
 
-    public void Add(BookCopy item)
+    public IReadOnlyList<BookCopy> Find(Func<BookCopy, bool> predicate)
     {
-        ArgumentNullException.ThrowIfNull(item);
+        ArgumentNullException.ThrowIfNull(predicate);
         EnsureLoaded();
+        return _cache.Values.Where(predicate).ToList();
+    }
 
-        if (_cache.ContainsKey(item.Id))
-            throw new InvalidOperationException($"Примірник з id='{item.Id}' уже існує у файлі.");
+    public void Add(BookCopy copy)
+    {
+        EnsureLoaded();
+        if (_cache.ContainsKey(copy.Id))
+            throw new DomainException($"Примірник з id='{copy.Id}' уже існує у сховищі.");
 
-        _cache.Add(item.Id, item);
+        _cache[copy.Id] = copy;
         Flush();
     }
 
-    public void Update(BookCopy item)
+    public void Update(BookCopy copy)
     {
-        ArgumentNullException.ThrowIfNull(item);
         EnsureLoaded();
+        if (!_cache.ContainsKey(copy.Id))
+            throw new DomainException($"Примірник з id='{copy.Id}' не знайдено для оновлення.");
 
-        if (!_cache.ContainsKey(item.Id))
-            throw new InvalidOperationException($"Неможливо оновити: запис з id='{item.Id}' не знайдено.");
-
-        _cache[item.Id] = item;
+        _cache[copy.Id] = copy;
         Flush();
     }
 
     public bool Remove(string id)
     {
         EnsureLoaded();
-        if (!_cache.Remove(id)) return false;
+        if (!_cache.Remove(id))
+            return false;
+
         Flush();
         return true;
-    }
-    // Реалізація пошуку за предикатом з кешу
-    public IReadOnlyList<BookCopy> Find(Func<BookCopy, bool> predicate)
-    {
-        ArgumentNullException.ThrowIfNull(predicate);
-        EnsureLoaded();
-        return _cache.Values.Where(predicate).ToList();
     }
 }

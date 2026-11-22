@@ -7,6 +7,11 @@ namespace Core.Storage;
 
 public sealed class JsonBookImporter : IBookImporter
 {
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true
+    };
+
     public async Task<IReadOnlyList<BookCopy>> LoadAsync(string path, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
@@ -22,7 +27,7 @@ public sealed class JsonBookImporter : IBookImporter
         List<BookDto>? dtos;
         try
         {
-            dtos = await JsonSerializer.DeserializeAsync<List<BookDto>>(stream, cancellationToken: ct);
+            dtos = await JsonSerializer.DeserializeAsync<List<BookDto>>(stream, JsonOptions, cancellationToken: ct);
         }
         catch (JsonException ex)
         {
