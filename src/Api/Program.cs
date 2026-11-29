@@ -11,6 +11,12 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddOpenApi();
 builder.Services.AddProblemDetails();
 
+var webOrigin = builder.Configuration["Cors:WebOrigin"] ?? "http://localhost:5090";
+builder.Services.AddCors(o => o.AddPolicy("web", p => p
+    .WithOrigins(webOrigin)
+    .AllowAnyHeader()
+    .AllowAnyMethod()));
+
 var rawConnection = builder.Configuration.GetConnectionString("AppDb") ?? "Data Source=data/app.db";
 var csb = new SqliteConnectionStringBuilder(rawConnection);
 if (!Path.IsPathRooted(csb.DataSource))
@@ -35,6 +41,7 @@ using (var scope = app.Services.CreateScope())
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+app.UseCors("web");
 
 if (app.Environment.IsDevelopment())
 {

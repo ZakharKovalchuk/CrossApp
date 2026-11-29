@@ -1,0 +1,140 @@
+@page "/books/new"
+@page "/books/{Id}"
+@rendermode InteractiveServer
+@inject BooksApiClient Api
+@inject NavigationManager Nav
+
+<PageTitle>@(IsEdit ? $"Редагування {Id}" : "Нова книга")</PageTitle>
+
+<h1>@(IsEdit ? $"Редагування книги {Id}" : "Нова книга")</h1>
+
+@if (notFound)
+{
+    <div class="alert alert-warning">Книгу з ідентифікатором <strong>@Id</strong> не знайдено (404).</div>
+    <a class="btn btn-secondary" href="/books">Повернутися до списку</a>
+}
+else if (model is null)
+{
+    <p><em>Завантаження...</em></p>
+}
+else
+{
+    @if (serverMessage is not null)
+    {
+        <div class="alert alert-danger">
+            <strong>@serverMessage</strong>
+            @if (serverErrors is { Count: > 0 })
+            {
+                <ul class="mb-0 mt-1">
+                    @foreach (var entry in serverErrors)
+                    {
+                        @foreach (var msg in entry.Value)
+                        {
+                            <li><strong>@entry.Key:</strong> @msg</li>
+                        }
+                    }
+                </ul>
+            }
+        </div>
+    }
+
+    <EditForm Model="model" OnValidSubmit="SaveAsync" FormName="BookForm">
+        <DataAnnotationsValidator />
+        <ValidationSummary />
+
+        <div class="mb-3">
+            <label class="form-label">ID (необов'язково при створенні, формат BC-XXX)</label>
+            <InputText class="form-control" @bind-Value="model.Id" disabled="@IsEdit" />
+            <ValidationMessage For="() => model.Id" />
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label">ISBN *</label>
+            <InputText class="form-control" @bind-Value="model.Isbn" />
+            <ValidationMessage For="() => model.Isbn" />
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label">Назва *</label>
+            <InputText class="form-control" @bind-Value="model.Title" />
+            <ValidationMessage For="() => model.Title" />
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label">Автор</label>
+            <InputText class="form-control" @bind-Value="model.Author" />
+            <ValidationMessage For="() => model.Author" />
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label">Рік видання *</label>
+            <InputNumber class="form-control" @bind-Value="model.Year" />
+            <ValidationMessage For="() => model.Year" />
+        </div>
+
+        <button class="btn btn-primary" type="submit" disabled="@saving">
+            @(saving ? "Збереження..." : "Зберегти")
+        </button>
+        <a class="btn btn-secondary ms-2" href="/books">Скасувати</a>
+    </EditForm>
+}
+
+@code {
+    [Parameter] public string? Id { get; set; }
+
+    private bool IsEdit => !string.IsNullOrWhiteSpace(Id);
+    private BookModel? model;
+    private bool notFound;
+    private bool saving;
+    private string? serverMessage;
+    private Dictionary<string, string[]>? serverErrors;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        serverMessage = null;
+        serverErrors = null;
+        notFound = false;
+
+        if (!IsEdit)
+        {
+            model = new BookModel();
+            return;
+        }
+
+        try
+        {
+            model = await Api.FindAsync(Id!);
+            if (model is null)
+                notFound = true;
+        }
+        catch (HttpRequestException)
+        {
+            model = new BookModel { Id = Id };
+            serverMessage = "API недоступний. Перевірте, чи запущено src/Api.";
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (model is null) return;
+
+        saving = true;
+        serverMessage = null;
+        serverErrors = null;
+
+        var result = IsEdit
+            ? await Api.UpdateAsync(model)
+            : await Api.CreateAsync(model);
+
+        saving = false;
+
+        if (result.Ok)
+        {
+            Nav.NavigateTo("/books");
+            return;
+        }
+
+        serverMessage = result.Message;
+        serverErrors = result.Errors;
+    }
+}

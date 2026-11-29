@@ -1,0 +1,94 @@
+@page "/books"
+@rendermode InteractiveServer
+@inject BooksApiClient Api
+
+<PageTitle>Каталог книг</PageTitle>
+
+<h1>Каталог книг</h1>
+
+<div class="row g-2 mb-3">
+    <div class="col-md-6">
+        <input class="form-control" placeholder="Пошук за назвою або ISBN..." @bind="search" @bind:event="oninput" />
+    </div>
+    <div class="col-auto">
+        <button class="btn btn-outline-secondary" @onclick="LoadAsync">Шукати</button>
+        <a class="btn btn-primary ms-2" href="/books/new">Додати книгу</a>
+    </div>
+</div>
+
+@if (error is not null)
+{
+    <div class="alert alert-danger">@error</div>
+}
+else if (items is null)
+{
+    <p><em>Завантаження...</em></p>
+}
+else if (items.Count == 0)
+{
+    <div class="alert alert-info">Записів ще немає.</div>
+}
+else
+{
+    <table class="table table-striped">
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>ISBN</th>
+                <th>Назва</th>
+                <th>Автор</th>
+                <th>Рік</th>
+                <th>Дії</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var item in items)
+            {
+                <tr>
+                    <td>@item.Id</td>
+                    <td>@item.Isbn</td>
+                    <td>@item.Title</td>
+                    <td>@(string.IsNullOrWhiteSpace(item.Author) ? "—" : item.Author)</td>
+                    <td>@item.Year</td>
+                    <td>
+                        <a class="btn btn-sm btn-outline-primary" href="@($"/books/{item.Id}")">Редагувати</a>
+                        <button class="btn btn-sm btn-outline-danger ms-1" @onclick="() => DeleteAsync(item.Id!)">Видалити</button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private List<BookModel>? items;
+    private string? error;
+    private string? search;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        error = null;
+        try
+        {
+            items = await Api.ListAsync(search);
+        }
+        catch (HttpRequestException)
+        {
+            items = [];
+            error = "API недоступний. Перевірте, чи запущено src/Api.";
+        }
+    }
+
+    private async Task DeleteAsync(string id)
+    {
+        var result = await Api.DeleteAsync(id);
+        if (!result.Ok)
+        {
+            error = result.Message;
+            return;
+        }
+        await LoadAsync();
+    }
+}
