@@ -1,9 +1,9 @@
-﻿using System.Reflection;
+#pragma warning disable CS0618
+using System.Reflection;
 using System.Text;
 using Core;
 using Core.Abstractions;
 using Core.Configuration;
-using Core.Domain;
 using Core.Reports;
 using Core.Services;
 using Core.Storage;
