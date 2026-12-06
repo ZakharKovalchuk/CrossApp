@@ -1,5 +1,4 @@
 using Core.Reports;
-using Xunit;
 
 namespace Core.Tests;
 
