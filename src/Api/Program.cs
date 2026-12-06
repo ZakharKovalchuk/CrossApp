@@ -16,6 +16,7 @@ builder.Services.ConfigureHttpJsonOptions(o =>
 
 builder.Services.AddOpenApi();
 builder.Services.AddProblemDetails();
+builder.Services.AddHealthChecks();
 
 var webOrigin = builder.Configuration["Cors:WebOrigin"] ?? "http://localhost:5090";
 builder.Services.AddCors(o => o.AddPolicy("web", p => p
@@ -31,6 +32,10 @@ if (!Path.IsPathRooted(csb.DataSource))
     Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
     csb.DataSource = fullPath;
 }
+else
+{
+    Directory.CreateDirectory(Path.GetDirectoryName(csb.DataSource)!);
+}
 
 builder.Services.AddDbContext<AppDbContext>(options => options.UseSqlite(csb.ConnectionString));
 builder.Services.AddScoped<IBookStore, EfBookStore>();
@@ -39,10 +44,7 @@ var app = builder.Build();
 
 using (var scope = app.Services.CreateScope())
 {
-    if (app.Environment.IsDevelopment())
-    {
-        scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.Migrate();
-    }
+    scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.Migrate();
 }
 
 app.UseExceptionHandler(exceptionApp =>
@@ -74,7 +76,7 @@ if (app.Environment.IsDevelopment())
     app.MapScalarApiReference();
 }
 
-app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+app.MapHealthChecks("/health");
 app.MapBooks();
 
 app.Run();

@@ -42,3 +42,27 @@ dotnet test
    ```bash
    dotnet run --project src/Web --urls http://localhost:5090
    ```
+
+## Запуск у Docker
+
+### Основні команди керування
+```bash
+# Збірка образу та запуск контейнера у фоновому режимі
+docker compose up --build -d
+
+# Перегляд стану контейнерів та логів застосунку
+docker compose ps
+docker compose logs -f api
+
+# Зупинка та видалення контейнера (дані БД у ./data зберігаються)
+docker compose down
+
+# Повна зупинка з видаленням named volumes
+docker compose down -v
+```
+
+### Доступ, міграції та конфігурація
+- **Адреса API з хоста:** `http://localhost:8081` (перевірка працездатності: `http://localhost:8081/health`, каталог: `http://localhost:8081/api/books`).
+- **Якщо порт зайнятий:** змініть ліву частину зіставлення портів у `docker-compose.yml` (наприклад, `"8082:8080"`) без перезбирання коду.
+- **Персистентність та міграції БД:** файл SQLite монтується з локального каталогу `./data` у `/app/data/app.db` через змінну середовища `ConnectionStrings__AppDb`. Міграції EF Core (`Database.Migrate()`) застосовуються автоматично під час запуску контейнера.
+- **Підключення Blazor Web-клієнта:** для роботи локального `Web` із контейнером задайте базову адресу API `http://localhost:8081` у `src/Web/appsettings.json` (та за потреби відповідний `Cors__WebOrigin` у `docker-compose.yml`).
