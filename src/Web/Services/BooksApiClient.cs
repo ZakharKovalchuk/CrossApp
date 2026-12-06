@@ -67,8 +67,9 @@ public sealed class BooksApiClient(HttpClient http)
 
             if (response.StatusCode == HttpStatusCode.Conflict)
             {
-                var detail = await response.Content.ReadAsStringAsync(ct);
-                return new ApiResult(false, string.IsNullOrWhiteSpace(detail) ? "Конфлікт даних (409)." : detail.Trim('"'));
+                var problem = await response.Content.ReadFromJsonAsync<ValidationProblemResponse>(ct);
+                var detail = problem?.Detail;
+                return new ApiResult(false, string.IsNullOrWhiteSpace(detail) ? "Конфлікт даних (409)." : detail);
             }
 
             if (response.StatusCode == HttpStatusCode.BadRequest)

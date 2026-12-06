@@ -6,6 +6,7 @@ using Core.Dto;
 
 namespace Core.Storage;
 
+[Obsolete("Замінено на EfBookStore у lab11. Збережено лише для зворотної сумісності CLI з JSON-файлом із lab05.")]
 public sealed class FileBookStore(string path) : IBookStore
 {
     private readonly string _path = path ?? throw new ArgumentNullException(nameof(path));
@@ -98,23 +99,23 @@ public sealed class FileBookStore(string path) : IBookStore
         return _cache.Values.Where(predicate).ToList();
     }
 
-    public void Add(BookCopy copy)
+    public void Add(BookCopy item)
     {
         EnsureLoaded();
-        if (_cache.ContainsKey(copy.Id))
-            throw new DomainException($"Примірник з id='{copy.Id}' уже існує у сховищі.");
+        if (_cache.ContainsKey(item.Id))
+            throw new DomainException($"Примірник з id='{item.Id}' уже існує у сховищі.");
 
-        _cache[copy.Id] = copy;
+        _cache[item.Id] = item;
         Flush();
     }
 
-    public void Update(BookCopy copy)
+    public void Update(BookCopy item)
     {
         EnsureLoaded();
-        if (!_cache.ContainsKey(copy.Id))
-            throw new DomainException($"Примірник з id='{copy.Id}' не знайдено для оновлення.");
+        if (!_cache.ContainsKey(item.Id))
+            throw new DomainException($"Примірник з id='{item.Id}' не знайдено для оновлення.");
 
-        _cache[copy.Id] = copy;
+        _cache[item.Id] = item;
         Flush();
     }
 

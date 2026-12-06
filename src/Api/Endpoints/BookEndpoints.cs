@@ -27,13 +27,16 @@ public static class BookEndpoints
         });
 
         // GET /api/books/{id}
-        group.MapGet("/{id}", Results<Ok<BookDto>, NotFound> (string id, IBookStore store) =>
+        group.MapGet("/{id}", Results<Ok<BookDto>, ProblemHttpResult> (string id, IBookStore store) =>
             store.GetById(id) is { } found
                 ? TypedResults.Ok(found.ToDto())
-                : TypedResults.NotFound());
+                : TypedResults.Problem(
+                    statusCode: StatusCodes.Status404NotFound,
+                    title: "Примірник не знайдено",
+                    detail: $"Примірник з ідентифікатором '{id}' відсутній у каталозі."));
 
         // POST /api/books
-        group.MapPost("/", Results<Created<BookDto>, ValidationProblem, Conflict<string>> (
+        group.MapPost("/", Results<Created<BookDto>, ValidationProblem, ProblemHttpResult> (
             SaveBookRequest request,
             IBookStore store) =>
         {
@@ -45,7 +48,10 @@ public static class BookEndpoints
                 : request.Id.Trim().ToUpperInvariant();
 
             if (store.GetById(id) is not null)
-                return TypedResults.Conflict($"Примірник з id='{id}' уже існує.");
+                return TypedResults.Problem(
+                    statusCode: StatusCodes.Status409Conflict,
+                    title: "Конфлікт ідентифікаторів",
+                    detail: $"Примірник з id='{id}' уже існує.");
 
             try
             {
@@ -69,7 +75,7 @@ public static class BookEndpoints
         });
 
         // PUT /api/books/{id}
-        group.MapPut("/{id}", Results<Ok<BookDto>, NotFound, ValidationProblem> (
+        group.MapPut("/{id}", Results<Ok<BookDto>, ProblemHttpResult, ValidationProblem> (
             string id,
             SaveBookRequest request,
             IBookStore store) =>
@@ -78,7 +84,10 @@ public static class BookEndpoints
                 return TypedResults.ValidationProblem(errors);
 
             if (store.GetById(id) is null)
-                return TypedResults.NotFound();
+                return TypedResults.Problem(
+                    statusCode: StatusCodes.Status404NotFound,
+                    title: "Примірник не знайдено",
+                    detail: $"Примірник з ідентифікатором '{id}' відсутній у каталозі.");
 
             try
             {
@@ -102,9 +111,12 @@ public static class BookEndpoints
         });
 
         // DELETE /api/books/{id}
-        group.MapDelete("/{id}", Results<NoContent, NotFound> (string id, IBookStore store) =>
+        group.MapDelete("/{id}", Results<NoContent, ProblemHttpResult> (string id, IBookStore store) =>
             store.Remove(id)
                 ? TypedResults.NoContent()
-                : TypedResults.NotFound());
+                : TypedResults.Problem(
+                    statusCode: StatusCodes.Status404NotFound,
+                    title: "Примірник не знайдено",
+                    detail: $"Примірник з ідентифікатором '{id}' відсутній у каталозі."));
     }
 }

@@ -1,12 +1,18 @@
+using System.Text.Json;
 using Api.Endpoints;
+using Core;
 using Core.Abstractions;
 using Infrastructure;
 using Infrastructure.Persistence;
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.ConfigureHttpJsonOptions(o =>
+    o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase);
 
 builder.Services.AddOpenApi();
 builder.Services.AddProblemDetails();
@@ -39,7 +45,26 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
-app.UseExceptionHandler();
+app.UseExceptionHandler(exceptionApp =>
+{
+    exceptionApp.Run(async context =>
+    {
+        var exception = context.Features.Get<IExceptionHandlerFeature>()?.Error;
+        if (exception is DomainException domainEx)
+        {
+            await Results.Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "Порушення бізнес-правила",
+                detail: domainEx.Message).ExecuteAsync(context);
+            return;
+        }
+
+        await Results.Problem(
+            statusCode: StatusCodes.Status500InternalServerError,
+            title: "Внутрішня помилка сервера").ExecuteAsync(context);
+    });
+});
+
 app.UseStatusCodePages();
 app.UseCors("web");
 

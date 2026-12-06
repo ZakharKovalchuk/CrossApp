@@ -34,23 +34,23 @@ public sealed class InMemoryBookStore : IBookStore
             return _items.Values.Where(predicate).ToList();
     }
 
-    public void Add(BookCopy copy)
+    public void Add(BookCopy item)
     {
         lock (_sync)
         {
-            if (_items.ContainsKey(copy.Id))
-                throw new DomainException($"Примірник з id='{copy.Id}' уже існує у сховищі.");
-            _items[copy.Id] = copy;
+            if (_items.ContainsKey(item.Id))
+                throw new DomainException($"Примірник з id='{item.Id}' уже існує у сховищі.");
+            _items[item.Id] = item;
         }
     }
 
-    public void Update(BookCopy copy)
+    public void Update(BookCopy item)
     {
         lock (_sync)
         {
-            if (!_items.ContainsKey(copy.Id))
-                throw new DomainException($"Примірник з id='{copy.Id}' не знайдено для оновлення.");
-            _items[copy.Id] = copy;
+            if (!_items.ContainsKey(item.Id))
+                throw new DomainException($"Примірник з id='{item.Id}' не знайдено для оновлення.");
+            _items[item.Id] = item;
         }
     }
 

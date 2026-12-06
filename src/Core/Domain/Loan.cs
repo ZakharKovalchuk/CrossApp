@@ -1,3 +1,4 @@
+using System.Globalization;
 namespace Core.Domain;
 
 public sealed class Loan
@@ -62,5 +63,5 @@ public sealed class Loan
     }
 
     public override string ToString() =>
-        $"Видача {Id}: Читач {ReaderId} -> {Copy.Title} [Статус: {Status}, Видано: {IssuedOn:d}, Закрито: {(ReturnedOn.HasValue ? ReturnedOn.Value.ToString("d") : "Ні")}]";
+        $"Видача {Id}: Читач {ReaderId} -> {Copy.Title} [Статус: {Status}, Видано: {IssuedOn:d}, Закрито: {(ReturnedOn.HasValue ? ReturnedOn.Value.ToString("d", CultureInfo.InvariantCulture) : "Ні")}]";
 }
