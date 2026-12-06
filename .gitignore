@@ -488,3 +488,7 @@ data/
 *.db
 *.db-shm
 *.db-wal
+
+# SQLite volume data
+data/*
+!data/.gitkeep
